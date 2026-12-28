@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#080b18" />
+    <title>New Year Countdown</title>
+    <style>
+      :root {
+        --gold: #f6d99b;
+        --soft-white: #f8f5ee;
+        --muted: #aaa9b5;
+        --glass: rgba(255, 255, 255, 0.055);
+        --line: rgba(255, 255, 255, 0.13);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        color: var(--soft-white);
+        background: #080b18;
+        font-family: "Noto Sans JP", sans-serif;
+      }
+
+      .backdrop {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        background:
+          radial-gradient(ellipse at 50% 110%, rgba(77, 49, 105, .52), transparent 55%),
+          linear-gradient(145deg, #080b18 10%, #101426 55%, #151022);
+      }
+
+      .orb {
+        position: absolute;
+        width: 50vw;
+        height: 50vw;
+        min-width: 350px;
+        min-height: 350px;
+        border-radius: 50%;
+        filter: blur(100px);
+        opacity: .19;
+        animation: drift 16s ease-in-out infinite alternate;
+      }
+
+      .orb.one {
+        top: -20%;
+        left: -10%;
+        background: #526fe1;
+      }
+
+      .orb.two {
+        right: -15%;
+        bottom: -25%;
+        background: #bd6f91;
+        animation-delay: -7s;
+      }
+
+      #starCanvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+
+      .grain {
+        position: absolute;
+        inset: 0;
+        opacity: .12;
+        background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.3'/%3E%3C/svg%3E");
+        pointer-events: none;
+      }
+
+      main {
+        position: relative;
+        z-index: 1;
+        width: min(94vw, 900px);
+        padding: 4rem 1.5rem;
+        text-align: center;
+      }
+
+      .eyebrow {
+        margin-bottom: 1.4rem;
+        color: var(--gold);
+        font-family: "Cormorant Garamond", serif;
+        font-size: clamp(.9rem, 2vw, 1.1rem);
+        letter-spacing: .42em;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: clamp(1.4rem, 4vw, 2.5rem);
+        font-weight: 500;
+        letter-spacing: .18em;
+      }
+
+      .rule {
+        width: 62px;
+        height: 1px;
+        margin: 1.7rem auto 2.4rem;
+        background: linear-gradient(90deg, transparent, var(--gold), transparent);
+      }
+
+      #countdown {
+        display: flex;
+        justify-content: center;
+        gap: clamp(.55rem, 2.4vw, 1.25rem);
+      }
+
+      .unit {
+        width: clamp(72px, 17vw, 142px);
+        padding: clamp(1rem, 3vw, 1.8rem) .5rem 1.1rem;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--glass);
+        box-shadow: 0 15px 50px rgba(0, 0, 0, .16);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+      }
+
+      .number {
+        display: block;
+        color: var(--soft-white);
+        font-family: "Cormorant Garamond", serif;
+        font-size: clamp(2.6rem, 9vw, 5.6rem);
+        font-weight: 500;
+        line-height: .95;
+        font-variant-numeric: tabular-nums;
+        text-shadow: 0 0 28px rgba(246, 217, 155, .14);
+      }
+
+      .label {
+        display: block;
+        margin-top: .8rem;
+        color: var(--muted);
+        font-size: clamp(.65rem, 1.5vw, .8rem);
+        letter-spacing: .18em;
+      }
+
+      #secondsOnly {
+        display: none;
+        color: var(--gold);
+        font-family: "Cormorant Garamond", serif;
+        font-size: clamp(9rem, 32vw, 19rem);
+        font-weight: 500;
+        line-height: .8;
+        font-variant-numeric: tabular-nums;
+        text-shadow: 0 0 55px rgba(246, 217, 155, .27);
+        animation: breathe 1s ease-in-out infinite alternate;
+      }
+
+      #secondsOnly small {
+        display: block;
+        margin-top: 1.6rem;
+        color: var(--soft-white);
+        font-family: "Noto Sans JP", sans-serif;
+        font-size: clamp(.8rem, 2vw, 1rem);
+        letter-spacing: .45em;
+      }
+
+      .bottom-note {
+        margin-top: 2.4rem;
+        color: rgba(255, 255, 255, .42);
+        font-size: .72rem;
+        letter-spacing: .2em;
+      }
+
+      #celebration {
+        display: none;
+        color: var(--gold);
+        font-family: "Cormorant Garamond", serif;
+        font-size: clamp(2.5rem, 10vw, 7rem);
+        font-weight: 600;
+        line-height: 1.2;
+        letter-spacing: .08em;
+        text-shadow: 0 0 35px rgba(246, 217, 155, .38);
+        animation: arrive 1.2s cubic-bezier(.2, .8, .2, 1) both,
+                   celebrationGlow 1.5s ease-in-out infinite alternate;
+      }
+
+      .confetti {
+        position: fixed;
+        top: -20px;
+        z-index: 3;
+        width: 7px;
+        height: 14px;
+        pointer-events: none;
+        animation: fall linear forwards;
+      }
+
+      @keyframes drift {
+        to {
+          transform: translate(10vw, 8vh) scale(1.15);
+        }
+      }
+
+      @keyframes breathe {
+        to {
+          transform: scale(1.045);
+        }
+      }
+
+      @keyframes arrive {
+        from {
+          transform: translateY(24px) scale(.92);
+          opacity: 0;
+        }
+        to {
+          transform: translateY(0) scale(1);
+          opacity: 1;
+        }
+      }
+
+      @keyframes celebrationGlow {
+        to {
+          text-shadow: 0 0 45px rgba(246, 217, 155, .7),
+                       0 0 90px rgba(246, 160, 190, .3);
+        }
+      }
+
+      @keyframes fall {
+        to {
+          transform: translateY(110vh) rotate(650deg);
+          opacity: .15;
+        }
+      }
+
+      @media (max-width: 420px) {
+        .unit {
+          border-radius: 13px;
+        }
+
+        .bottom-note {
+          letter-spacing: .1em;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: .01ms !important;
+          animation-iteration-count: 1 !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="backdrop">
+      <div class="orb one"></div>
+      <div class="orb two"></div>
+      <canvas id="starCanvas" aria-hidden="true"></canvas>
+      <div class="grain"></div>
+    </div>
+
+    <main>
+      <div class="eyebrow">A new beginning</div>
+      <h1 id="title">新年まであと</h1>
+      <div class="rule"></div>
+
+      <div id="countdown" aria-live="polite">
+        <div class="unit">
+          <span class="number" id="days">0</span>
+          <span class="label">日</span>
+        </div>
+        <div class="unit">
+          <span class="number" id="hours">00</span>
+          <span class="label">時間</span>
+        </div>
+        <div class="unit">
+          <span class="number" id="minutes">00</span>
+          <span class="label">分</span>
+        </div>
+        <div class="unit">
+          <span class="number" id="normalSeconds">00</span>
+          <span class="label">秒</span>
+        </div>
+      </div>
+
+      <div id="secondsOnly" aria-live="polite">
+        <span id="lastSeconds">60</span>
+        <small>SECONDS TO GO</small>
+      </div>
+
+      <div id="celebration" aria-live="assertive">HAPPY NEW YEAR!</div>
+
+      <div class="bottom-note" id="bottomNote">THE COUNTDOWN TO A NEW YEAR</div>
+    </main>
+
+    <script>
+      // ランダムな星の明滅と流れ星
+      const starCanvas = document.getElementById("starCanvas");
+      const ctx = starCanvas.getContext("2d");
+      const reduceMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+
+      let stars = [];
+      let shootingStars = [];
+      let animationFrame;
+
+      function resizeStarCanvas() {
+        const rect = starCanvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        starCanvas.width = rect.width * dpr;
+        starCanvas.height = rect.height * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const starCount = Math.max(
+          50,
+          Math.floor((rect.width * rect.height) / 5000)
+        );
+
+        stars = Array.from({ length: starCount }, () => ({
+          x: Math.random() * rect.width,
+          y: Math.random() * rect.height,
+          radius: Math.random() * 1.4 + 0.3,
+          phase: Math.random() * Math.PI * 2,
+          speed: Math.random() * 0.035 + 0.008
+        }));
+      }
+
+      function addShootingStar() {
+        const rect = starCanvas.getBoundingClientRect();
+
+        shootingStars.push({
+          x: Math.random() * rect.width * 0.8,
+          y: Math.random() * rect.height * 0.45,
+          vx: 5 + Math.random() * 4,
+          vy: 2 + Math.random() * 2,
+          length: 100 + Math.random() * 100,
+          life: 1
+        });
+      }
+
+      function drawStars() {
+        const rect = starCanvas.getBoundingClientRect();
+        ctx.clearRect(0, 0, rect.width, rect.height);
+
+        for (const star of stars) {
+          star.phase += star.speed;
+          const glow = 0.25 + (Math.sin(star.phase) + 1) * 0.35;
+
+          ctx.beginPath();
+          ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 248, 225, ${glow})`;
+          ctx.shadowBlur = star.radius * 7;
+          ctx.shadowColor = "rgba(246, 217, 155, 0.8)";
+          ctx.fill();
+        }
+
+        ctx.shadowBlur = 0;
+        shootingStars = shootingStars.filter(star => star.life > 0);
+
+        for (const star of shootingStars) {
+          const tailX = star.x - star.vx * star.length / 10;
+          const tailY = star.y - star.vy * star.length / 10;
+          const gradient = ctx.createLinearGradient(
+            star.x, star.y, tailX, tailY
+          );
+
+          gradient.addColorStop(0, `rgba(255, 255, 255, ${star.life})`);
+          gradient.addColorStop(1, "rgba(246, 217, 155, 0)");
+
+          ctx.beginPath();
+          ctx.moveTo(star.x, star.y);
+          ctx.lineTo(tailX, tailY);
+          ctx.strokeStyle = gradient;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          star.x += star.vx;
+          star.y += star.vy;
+          star.life -= 0.012;
+        }
+
+        if (!reduceMotion) {
+          animationFrame = requestAnimationFrame(drawStars);
+        }
+      }
+
+      resizeStarCanvas();
+      drawStars();
+
+      window.addEventListener("resize", () => {
+        cancelAnimationFrame(animationFrame);
+        resizeStarCanvas();
+        drawStars();
+      });
+
+      if (!reduceMotion) {
+        function scheduleShootingStar() {
+          setTimeout(() => {
+            addShootingStar();
+            scheduleShootingStar();
+          }, 2500 + Math.random() * 5000);
+        }
+
+        scheduleShootingStar();
+      }
+
+      // カウントダウン設定
+      const now = new Date();
+      let newYear = new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0);
+
+      // URLに ?preview=1 があれば、残り1分5秒からプレビュー
+      let previewMode = new URLSearchParams(location.search).has("preview");
+      const previewStart = Date.now();
+
+      const countdown = document.getElementById("countdown");
+      const secondsOnly = document.getElementById("secondsOnly");
+      const celebration = document.getElementById("celebration");
+      const bottomNote = document.getElementById("bottomNote");
+
+      let celebrated = false;
+
+      function launchConfetti() {
+        const colors = [
+          "#f6d99b",
+          "#fff5d7",
+          "#d6b7ff",
+          "#f3a6bd",
+          "#ffffff"
+        ];
+
+        for (let i = 0; i < 180; i++) {
+          const piece = document.createElement("i");
+          piece.className = "confetti";
+          piece.style.left = Math.random() * 100 + "vw";
+          piece.style.backgroundColor =
+            colors[Math.floor(Math.random() * colors.length)];
+          piece.style.animationDuration = (3 + Math.random() * 4) + "s";
+          piece.style.animationDelay = Math.random() * 1.5 + "s";
+
+          document.body.appendChild(piece);
+          setTimeout(() => piece.remove(), 8500);
+        }
+      }
+
+      function showCountdownAgain() {
+        const today = new Date();
+        newYear = new Date(today.getFullYear() + 1, 0, 1, 0, 0, 0);
+        previewMode = false;
+        celebrated = false;
+
+        document.getElementById("title").style.display = "";
+        document.querySelector(".eyebrow").style.display = "";
+        document.querySelector(".rule").style.display = "";
+        celebration.style.display = "none";
+        countdown.style.display = "flex";
+        bottomNote.style.display = "block";
+
+        update();
+      }
+
+      function update() {
+        const remaining = previewMode
+          ? 65_000 - (Date.now() - previewStart)
+          : newYear.getTime() - Date.now();
+
+        if (remaining <= 0) {
+          if (!celebrated) {
+            celebrated = true;
+
+            document.getElementById("title").style.display = "none";
+            document.querySelector(".eyebrow").style.display = "none";
+            document.querySelector(".rule").style.display = "none";
+            countdown.style.display = "none";
+            secondsOnly.style.display = "none";
+            bottomNote.style.display = "none";
+            celebration.style.display = "block";
+
+            launchConfetti();
+
+            // 8秒後に次の年のカウントダウンへ戻る
+            setTimeout(showCountdownAgain, 8000);
+          }
+          return;
+        }
+
+        if (remaining <= 60_000) {
+          countdown.style.display = "none";
+          secondsOnly.style.display = "block";
+          bottomNote.style.display = "none";
+
+          document.getElementById("lastSeconds").textContent =
+            Math.ceil(remaining / 1000);
+          return;
+        }
+
+        secondsOnly.style.display = "none";
+        countdown.style.display = "flex";
+        bottomNote.style.display = "block";
+
+        const days = Math.floor(remaining / 86_400_000);
+        const hours = Math.floor((remaining % 86_400_000) / 3_600_000);
+        const minutes = Math.floor((remaining % 3_600_000) / 60_000);
+        const seconds = Math.floor((remaining % 60_000) / 1000);
+
+        document.getElementById("days").textContent = days;
+        document.getElementById("hours").textContent =
+          String(hours).padStart(2, "0");
+        document.getElementById("minutes").textContent =
+          String(minutes).padStart(2, "0");
+        document.getElementById("normalSeconds").textContent =
+          String(seconds).padStart(2, "0");
+      }
+
+      update();
+      setInterval(update, 100);
+    </script>
+  </body>
+</html>

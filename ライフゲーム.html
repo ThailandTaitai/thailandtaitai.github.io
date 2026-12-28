@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>無限ライフゲーム</title>
+  <style>
+    :root {
+      --bg: #070b12;
+      --panel: rgba(15, 23, 42, 0.82);
+      --border: rgba(148, 163, 184, 0.24);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --alive: #38bdf8;
+      --play: #22c55e;
+      --accent: #f59e0b;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      display: block;
+      touch-action: none;
+    }
+
+    .hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .bar {
+      pointer-events: auto;
+      position: fixed;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--panel);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 4px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+      flex-wrap: nowrap;
+      max-width: calc(100vw - 64px);
+      overflow-x: auto;
+    }
+    .top-bar {
+      top: calc(env(safe-area-inset-top, 0px) + 6px);
+      left: 6px;
+    }
+    .selection-bar {
+      top: calc(env(safe-area-inset-top, 0px) + 48px);
+      left: 6px;
+      border-color: rgba(245, 158, 11, 0.55);
+      background: rgba(15, 23, 42, 0.9);
+    }
+    .selection-bar.hidden {
+      display: none;
+    }
+    .toggle-ui {
+      top: calc(env(safe-area-inset-top, 0px) + 6px);
+      right: 6px;
+      max-width: none;
+    }
+    .bottom-bar {
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
+      left: 6px;
+      right: 6px;
+      max-width: none;
+      justify-content: space-between;
+      padding: 4px 8px;
+    }
+
+    button, select {
+      height: 32px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.92);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    button:active {
+      transform: scale(0.96);
+    }
+    button.active {
+      background: rgba(245, 158, 11, 0.24);
+      border-color: var(--accent);
+      color: #fef3c7;
+    }
+    button.primary {
+      background: rgba(34, 197, 94, 0.24);
+      border-color: var(--play);
+      color: #dcfce7;
+    }
+    button.danger {
+      background: rgba(239, 68, 68, 0.22);
+      border-color: rgba(248, 113, 113, 0.65);
+      color: #fee2e2;
+    }
+    #togglePlayBtn.running {
+      background: rgba(34, 197, 94, 0.25);
+      border-color: var(--play);
+      color: #dcfce7;
+    }
+    .stats {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      overflow: hidden;
+    }
+    .stats strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+    .zoom-group {
+      display: flex;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    .zoom-group button {
+      width: 28px;
+      padding: 0;
+    }
+    .zoom-group #fitBtn {
+      width: auto;
+      padding: 0 7px;
+    }
+
+    .hud.hidden .top-bar,
+    .hud.hidden .selection-bar,
+    .hud.hidden .bottom-bar {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div id="hud" class="hud">
+    <div class="bar top-bar">
+      <button id="togglePlayBtn" type="button">▶</button>
+      <button id="stepBtn" type="button">+1</button>
+      <select id="speedSelect" aria-label="倍速">
+        <option value="1" selected>1x</option>
+        <option value="2">2x</option>
+        <option value="5">5x</option>
+        <option value="10">10x</option>
+        <option value="50">50x</option>
+        <option value="MAX">MAX</option>
+      </select>
+      <button id="modeSelectBtn" type="button">選択</button>
+      <button id="presetBtn" type="button">銃</button>
+      <button id="clearBtn" type="button">消去</button>
+    </div>
+
+    <div id="selectionBar" class="bar selection-bar hidden">
+      <button id="rotCwBtn" type="button" title="時計回り90度">↻90°</button>
+      <button id="rotCcwBtn" type="button" title="反時計回り90度">↺90°</button>
+      <button id="flipHBtn" type="button" title="左右反転">↔反転</button>
+      <button id="flipVBtn" type="button" title="上下反転">↕反転</button>
+      <button id="dupSelBtn" type="button" title="選択範囲を複製">複製</button>
+      <button id="delSelBtn" type="button" class="danger" title="選択範囲のセルを削除">削除</button>
+      <button id="commitSelBtn" type="button" class="primary" title="盤面に確定">確定</button>
+      <button id="cancelSelBtn" type="button" title="選択解除">解除</button>
+    </div>
+
+    <div class="bar toggle-ui">
+      <button id="uiBtn" type="button">UI</button>
+    </div>
+
+    <div class="bar bottom-bar">
+      <div class="stats">
+        <span>G:<strong id="genEl">0</strong></span>
+        <span>N:<strong id="popEl">0</strong></span>
+        <span>枠:<strong id="gridEl">1</strong></span>
+        <span>Z:<strong id="zoomEl">1.0x</strong></span>
+      </div>
+      <div class="zoom-group">
+        <button id="zoomOutBtn" type="button">－</button>
+        <button id="zoomInBtn" type="button">＋</button>
+        <button id="fitBtn" type="button">全体</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const MASK32 = 0xffffffffn;
+      function pack(x, y) {
+        return ((BigInt(y) & MASK32) << 32n) | (BigInt(x) & MASK32);
+      }
+      function unpackX(k) {
+        return Number(BigInt.asIntN(32, k & MASK32));
+      }
+      function unpackY(k) {
+        return Number(BigInt.asIntN(32, (k >> 32n) & MASK32));
+      }
+
+      const workerCode = `
+        const MASK32 = 0xffffffffn;
+        const pack = (x, y) => ((BigInt(y) & MASK32) << 32n) | (BigInt(x) & MASK32);
+        const unpackX = (k) => Number(BigInt.asIntN(32, k & MASK32));
+        const unpackY = (k) => Number(BigInt.asIntN(32, (k >> 32n) & MASK32));
+
+        let alive = new Set();
+        let generation = 0;
+
+        function stepOnce() {
+          if (alive.size === 0) {
+            generation++;
+            return;
+          }
+          const counts = new Map();
+          for (const k of alive) {
+            const x = unpackX(k);
+            const y = unpackY(k);
+            for (let dy = -1; dy <= 1; dy++) {
+              const ny = y + dy;
+              for (let dx = -1; dx <= 1; dx++) {
+                if (dx === 0 && dy === 0) continue;
+                const nk = pack(x + dx, ny);
+                counts.set(nk, (counts.get(nk) || 0) + 1);
+              }
+            }
+          }
+          const next = new Set();
+          for (const [k, c] of counts.entries()) {
+            if (c === 3 || (c === 2 && alive.has(k))) next.add(k);
+          }
+          alive = next;
+          generation++;
+        }
+
+        function adaptiveCap(size, requested) {
+          if (size > 120000) return 1;
+          if (size > 60000) return Math.min(requested, 2);
+          if (size > 25000) return Math.min(requested, 4);
+          if (size > 8000) return Math.min(requested, 12);
+          return requested;
+        }
+
+        function postState() {
+          const n = alive.size;
+          const xs = new Int32Array(n);
+          const ys = new Int32Array(n);
+          let i = 0;
+          for (const k of alive) {
+            xs[i] = unpackX(k);
+            ys[i] = unpackY(k);
+            i++;
+          }
+          self.postMessage(
+            { type: "state", xs, ys, generation },
+            [xs.buffer, ys.buffer]
+          );
+        }
+
+        self.onmessage = (e) => {
+          const msg = e.data;
+          if (msg.type === "set") {
+            alive = new Set();
+            const { xs, ys } = msg;
+            for (let i = 0; i < xs.length; i++) alive.add(pack(xs[i], ys[i]));
+            generation = msg.generation ?? generation;
+            postState();
+          } else if (msg.type === "applyEdits") {
+            const { xs, ys, vals } = msg;
+            for (let i = 0; i < xs.length; i++) {
+              const k = pack(xs[i], ys[i]);
+              if (vals[i]) alive.add(k);
+              else alive.delete(k);
+            }
+            postState();
+          } else if (msg.type === "clear") {
+            alive.clear();
+            generation = 0;
+            postState();
+          } else if (msg.type === "stepBatch") {
+            const t0 = performance.now();
+            const cap = adaptiveCap(alive.size, Math.max(1, msg.maxSteps));
+            const budgetMs = alive.size > 40000 ? 5 : (msg.budgetMs ?? 8);
+            let done = 0;
+            while (done < cap) {
+              stepOnce();
+              done++;
+              if (msg.useBudget && performance.now() - t0 >= budgetMs) break;
+            }
+            postState();
+          }
+        };
+      `;
+      const worker = new Worker(
+        URL.createObjectURL(new Blob([workerCode], { type: "application/javascript" }))
+      );
+
+      let cellXs = new Int32Array(0);
+      let cellYs = new Int32Array(0);
+      let aliveSet = new Set();
+      let generation = 0;
+      let workerBusy = false;
+      let queuedBatch = null;
+
+      worker.onmessage = (e) => {
+        if (e.data.type === "state") {
+          cellXs = e.data.xs;
+          cellYs = e.data.ys;
+          generation = e.data.generation;
+          aliveSet = new Set();
+          for (let i = 0; i < cellXs.length; i++) {
+            aliveSet.add(pack(cellXs[i], cellYs[i]));
+          }
+          workerBusy = false;
+          if (queuedBatch) {
+            const next = queuedBatch;
+            queuedBatch = null;
+            workerBusy = true;
+            worker.postMessage(next);
+          }
+        }
+      };
+
+      function requestStepBatch(maxSteps, budgetMs, useBudget) {
+        const msg = { type: "stepBatch", maxSteps, budgetMs, useBudget };
+        if (!workerBusy) {
+          workerBusy = true;
+          worker.postMessage(msg);
+        } else {
+          queuedBatch = msg;
+        }
+      }
+
+      let camX = 0;
+      let camY = 0;
+      const BASE_CELL = 24;
+      let cellSize = BASE_CELL;
+      const MIN_CELL = 1e-18;
+      const MAX_CELL = 160;
+
+      let running = false;
+      let speedMode = 1;
+      let accum = 0;
+      let lastTime = performance.now();
+      let lastHudTime = 0;
+
+      // モード＆選択状態
+      let toolMode = "paint"; // "paint" | "select"
+      let dragSelect = null; // { startX, startY, curX, curY }
+      let floating = null; // { x, y, w, h, cells: Array<[dx, dy]> }
+      let movingSelection = false;
+      let moveOffsetX = 0;
+      let moveOffsetY = 0;
+      let pendingCommitOnTap = false;
+
+      const activePointers = new Map();
+      let gestureMode = "none";
+      let paintTargetAlive = true;
+      let lastPaintedCoord = null;
+      let pendingEdits = new Map();
+
+      let prevMidX = 0;
+      let prevMidY = 0;
+      let prevDist = 0;
+
+      let spaceDown = false;
+      let mousePanning = false;
+      let lastMouseX = 0;
+      let lastMouseY = 0;
+
+      const hud = document.getElementById("hud");
+      const uiBtn = document.getElementById("uiBtn");
+      const togglePlayBtn = document.getElementById("togglePlayBtn");
+      const stepBtn = document.getElementById("stepBtn");
+      const speedSelect = document.getElementById("speedSelect");
+      const modeSelectBtn = document.getElementById("modeSelectBtn");
+      const selectionBar = document.getElementById("selectionBar");
+      const rotCwBtn = document.getElementById("rotCwBtn");
+      const rotCcwBtn = document.getElementById("rotCcwBtn");
+      const flipHBtn = document.getElementById("flipHBtn");
+      const flipVBtn = document.getElementById("flipVBtn");
+      const dupSelBtn = document.getElementById("dupSelBtn");
+      const delSelBtn = document.getElementById("delSelBtn");
+      const commitSelBtn = document.getElementById("commitSelBtn");
+      const cancelSelBtn = document.getElementById("cancelSelBtn");
+      const clearBtn = document.getElementById("clearBtn");
+      const presetBtn = document.getElementById("presetBtn");
+      const zoomInBtn = document.getElementById("zoomInBtn");
+      const zoomOutBtn = document.getElementById("zoomOutBtn");
+      const fitBtn = document.getElementById("fitBtn");
+      const genEl = document.getElementById("genEl");
+      const popEl = document.getElementById("popEl");
+      const gridEl = document.getElementById("gridEl");
+      const zoomEl = document.getElementById("zoomEl");
+
+      function syncSelectionUi() {
+        modeSelectBtn.classList.toggle("active", toolMode === "select");
+        selectionBar.classList.toggle("hidden", !floating && !dragSelect);
+      }
+
+      function applyCoordsToWorker(coords, makeAlive = true) {
+        if (coords.length === 0) return;
+        const n = coords.length;
+        const xs = new Int32Array(n);
+        const ys = new Int32Array(n);
+        const vals = new Uint8Array(n);
+        for (let i = 0; i < n; i++) {
+          xs[i] = coords[i][0];
+          ys[i] = coords[i][1];
+          vals[i] = makeAlive ? 1 : 0;
+          const k = pack(xs[i], ys[i]);
+          if (makeAlive) aliveSet.add(k);
+          else aliveSet.delete(k);
+        }
+        worker.postMessage({ type: "applyEdits", xs, ys, vals }, [xs.buffer, ys.buffer, vals.buffer]);
+      }
+
+      function commitFloating(keepSelection = false) {
+        if (!floating) return;
+        const coords = floating.cells.map(([dx, dy]) => [floating.x + dx, floating.y + dy]);
+        applyCoordsToWorker(coords, true);
+        if (!keepSelection) {
+          floating = null;
+        }
+        syncSelectionUi();
+      }
+
+      function cancelFloating() {
+        if (!floating) return;
+        const coords = floating.cells.map(([dx, dy]) => [floating.x + dx, floating.y + dy]);
+        applyCoordsToWorker(coords, true);
+        floating = null;
+        dragSelect = null;
+        pendingCommitOnTap = false;
+        syncSelectionUi();
+      }
+
+      function captureRectToFloating(x0, y0, x1, y1) {
+        const minX = Math.min(x0, x1);
+        const maxX = Math.max(x0, x1);
+        const minY = Math.min(y0, y1);
+        const maxY = Math.max(y0, y1);
+        const w = maxX - minX + 1;
+        const h = maxY - minY + 1;
+
+        const cells = [];
+        const removeCoords = [];
+        for (let y = minY; y <= maxY; y++) {
+          for (let x = minX; x <= maxX; x++) {
+            const k = pack(x, y);
+            if (aliveSet.has(k)) {
+              cells.push([x - minX, y - minY]);
+              removeCoords.push([x, y]);
+            }
+          }
+        }
+        if (removeCoords.length > 0) {
+          applyCoordsToWorker(removeCoords, false);
+        }
+        floating = { x: minX, y: minY, w, h, cells };
+        syncSelectionUi();
+      }
+
+      function transformFloating(fn) {
+        if (!floating) return;
+        const { x, y, w, h, cells } = floating;
+        const next = [];
+        let nw = w, nh = h;
+        if (fn === "rotCw") {
+          for (const [dx, dy] of cells) next.push([h - 1 - dy, dx]);
+          nw = h; nh = w;
+        } else if (fn === "rotCcw") {
+          for (const [dx, dy] of cells) next.push([dy, w - 1 - dx]);
+          nw = h; nh = w;
+        } else if (fn === "flipH") {
+          for (const [dx, dy] of cells) next.push([w - 1 - dx, dy]);
+        } else if (fn === "flipV") {
+          for (const [dx, dy] of cells) next.push([dx, h - 1 - dy]);
+        }
+        const cx = x + w * 0.5;
+        const cy = y + h * 0.5;
+        floating = {
+          x: Math.round(cx - nw * 0.5),
+          y: Math.round(cy - nh * 0.5),
+          w: nw,
+          h: nh,
+          cells: next,
+        };
+      }
+
+      function setToolMode(nextMode) {
+        if (toolMode === nextMode) return;
+        if (toolMode === "select" && floating) {
+          commitFloating(false);
+        }
+        dragSelect = null;
+        pendingCommitOnTap = false;
+        toolMode = nextMode;
+        syncSelectionUi();
+      }
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        canvas.width = Math.max(1, Math.floor(w * dpr));
+        canvas.height = Math.max(1, Math.floor(h * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener("resize", resize);
+      resize();
+
+      function screenToCell(sx, sy) {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        return [
+          Math.floor(camX + (sx - w * 0.5) / cellSize),
+          Math.floor(camY + (sy - h * 0.5) / cellSize),
+        ];
+      }
+
+      function zoomAt(sx, sy, factor) {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const beforeX = camX + (sx - w * 0.5) / cellSize;
+        const beforeY = camY + (sy - h * 0.5) / cellSize;
+        cellSize = Math.min(MAX_CELL, Math.max(MIN_CELL, cellSize * factor));
+        camX = beforeX - (sx - w * 0.5) / cellSize;
+        camY = beforeY - (sy - h * 0.5) / cellSize;
+      }
+
+      function fitView() {
+        if (cellXs.length === 0 && !floating) {
+          camX = 0; camY = 0; cellSize = BASE_CELL;
+          return;
+        }
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (let i = 0; i < cellXs.length; i++) {
+          const x = cellXs[i], y = cellYs[i];
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+        if (floating) {
+          minX = Math.min(minX, floating.x);
+          maxX = Math.max(maxX, floating.x + floating.w - 1);
+          minY = Math.min(minY, floating.y);
+          maxY = Math.max(maxY, floating.y + floating.h - 1);
+        }
+        const spanX = Math.max(1, maxX - minX + 1);
+        const spanY = Math.max(1, maxY - minY + 1);
+        cellSize = Math.min(
+          MAX_CELL,
+          Math.max(MIN_CELL, Math.min((window.innerWidth * 0.82) / spanX, (window.innerHeight * 0.82) / spanY))
+        );
+        camX = (minX + maxX + 1) * 0.5;
+        camY = (minY + maxY + 1) * 0.5;
+      }
+
+      function addGliderGun() {
+        if (floating) commitFloating(false);
+        const [cx, cy] = screenToCell(window.innerWidth * 0.5, window.innerHeight * 0.5);
+        const gun = [
+          [0,4],[0,5],[1,4],[1,5],[10,4],[10,5],[10,6],[11,3],[11,7],[12,2],[12,8],[13,2],[13,8],
+          [14,5],[15,3],[15,7],[16,4],[16,5],[16,6],[17,5],[20,2],[20,3],[20,4],[21,2],[21,3],[21,4],
+          [22,1],[22,5],[24,0],[24,1],[24,5],[24,6],[34,2],[34,3],[35,2],[35,3]
+        ];
+        const coords = gun.map(([dx, dy]) => [cx - 18 + dx, cy - 4 + dy]);
+        applyCoordsToWorker(coords, true);
+      }
+
+      function setRunningState(isRun) {
+        if (isRun && floating) commitFloating(false);
+        running = isRun;
+        togglePlayBtn.textContent = running ? "❚❚" : "▶";
+        togglePlayBtn.classList.toggle("running", running);
+        accum = 0;
+        queuedBatch = null;
+      }
+
+      uiBtn.addEventListener("click", () => hud.classList.toggle("hidden"));
+      togglePlayBtn.addEventListener("click", () => setRunningState(!running));
+      stepBtn.addEventListener("click", () => {
+        if (floating) commitFloating(false);
+        setRunningState(false);
+        requestStepBatch(1, 10, false);
+      });
+      modeSelectBtn.addEventListener("click", () => {
+        setToolMode(toolMode === "select" ? "paint" : "select");
+      });
+      rotCwBtn.addEventListener("click", () => transformFloating("rotCw"));
+      rotCcwBtn.addEventListener("click", () => transformFloating("rotCcw"));
+      flipHBtn.addEventListener("click", () => transformFloating("flipH"));
+      flipVBtn.addEventListener("click", () => transformFloating("flipV"));
+      dupSelBtn.addEventListener("click", () => {
+        if (!floating) return;
+        const coords = floating.cells.map(([dx, dy]) => [floating.x + dx, floating.y + dy]);
+        applyCoordsToWorker(coords, true);
+        floating = {
+          x: floating.x + Math.min(4, floating.w),
+          y: floating.y,
+          w: floating.w,
+          h: floating.h,
+          cells: floating.cells.map(([dx, dy]) => [dx, dy]),
+        };
+        syncSelectionUi();
+      });
+      delSelBtn.addEventListener("click", () => {
+        floating = null;
+        dragSelect = null;
+        pendingCommitOnTap = false;
+        syncSelectionUi();
+      });
+      commitSelBtn.addEventListener("click", () => commitFloating(false));
+      cancelSelBtn.addEventListener("click", () => cancelFloating());
+
+      speedSelect.addEventListener("change", (e) => {
+        speedMode = e.target.value === "MAX" ? "MAX" : Number(e.target.value);
+        accum = 0;
+        queuedBatch = null;
+      });
+      clearBtn.addEventListener("click", () => {
+        floating = null;
+        dragSelect = null;
+        pendingCommitOnTap = false;
+        syncSelectionUi();
+        cellXs = new Int32Array(0);
+        cellYs = new Int32Array(0);
+        aliveSet.clear();
+        generation = 0;
+        queuedBatch = null;
+        worker.postMessage({ type: "clear" });
+      });
+      presetBtn.addEventListener("click", addGliderGun);
+      zoomInBtn.addEventListener("click", () => zoomAt(window.innerWidth * 0.5, window.innerHeight * 0.5, 1.6));
+      zoomOutBtn.addEventListener("click", () => zoomAt(window.innerWidth * 0.5, window.innerHeight * 0.5, 1 / 1.6));
+      fitBtn.addEventListener("click", fitView);
+
+      function stageLine(x0, y0, x1, y1, makeAlive) {
+        let dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+        let sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+        let err = dx - dy;
+        while (true) {
+          pendingEdits.set(pack(x0, y0), makeAlive);
+          if (x0 === x1 && y0 === y1) break;
+          const e2 = 2 * err;
+          if (e2 > -dy) { err -= dy; x0 += sx; }
+          if (e2 < dx) { err += dx; y0 += sy; }
+        }
+      }
+
+      function commitPendingEdits() {
+        const coords = [];
+        const vals = [];
+        for (const [k, makeAlive] of pendingEdits.entries()) {
+          coords.push([unpackX(k), unpackY(k)]);
+          vals.push(makeAlive ? 1 : 0);
+          if (makeAlive) aliveSet.add(k);
+          else aliveSet.delete(k);
+        }
+        pendingEdits.clear();
+        if (coords.length === 0) return;
+        const n = coords.length;
+        const xs = new Int32Array(n);
+        const ys = new Int32Array(n);
+        const valArr = new Uint8Array(n);
+        for (let i = 0; i < n; i++) {
+          xs[i] = coords[i][0];
+          ys[i] = coords[i][1];
+          valArr[i] = vals[i];
+        }
+        worker.postMessage({ type: "applyEdits", xs, ys, vals: valArr }, [xs.buffer, ys.buffer, valArr.buffer]);
+      }
+
+      function enterTwoFingerMode() {
+        pendingEdits.clear();
+        lastPaintedCoord = null;
+        movingSelection = false;
+        dragSelect = null;
+        pendingCommitOnTap = false;
+        gestureMode = "twoFinger";
+        syncSelectionUi();
+        const pts = Array.from(activePointers.values());
+        if (pts.length >= 2) {
+          const [a, b] = pts;
+          prevMidX = (a.x + b.x) * 0.5;
+          prevMidY = (a.y + b.y) * 0.5;
+          prevDist = Math.hypot(b.x - a.x, b.y - a.y);
+        }
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        canvas.setPointerCapture(e.pointerId);
+        if (e.pointerType === "mouse" && (e.button === 1 || e.button === 2 || spaceDown)) {
+          mousePanning = true;
+          lastMouseX = e.clientX;
+          lastMouseY = e.clientY;
+          return;
+        }
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activePointers.size >= 2) { enterTwoFingerMode(); return; }
+        if (gestureMode === "twoFinger") return;
+
+        const [gx, gy] = screenToCell(e.clientX, e.clientY);
+
+        if (toolMode === "select") {
+          if (
+            floating &&
+            gx >= floating.x && gx < floating.x + floating.w &&
+            gy >= floating.y && gy < floating.y + floating.h
+          ) {
+            gestureMode = "moveSelection";
+            movingSelection = true;
+            moveOffsetX = gx - floating.x;
+            moveOffsetY = gy - floating.y;
+            return;
+          }
+          pendingCommitOnTap = Boolean(floating);
+          gestureMode = "selectRect";
+          dragSelect = { startX: gx, startY: gy, curX: gx, curY: gy };
+          syncSelectionUi();
+          return;
+        }
+
+        const startKey = pack(gx, gy);
+        paintTargetAlive = !aliveSet.has(startKey);
+        gestureMode = "paint";
+        pendingEdits.clear();
+        pendingEdits.set(startKey, paintTargetAlive);
+        lastPaintedCoord = [gx, gy];
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (mousePanning) {
+          camX -= (e.clientX - lastMouseX) / cellSize;
+          camY -= (e.clientY - lastMouseY) / cellSize;
+          lastMouseX = e.clientX;
+          lastMouseY = e.clientY;
+          return;
+        }
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size >= 2) {
+          if (gestureMode !== "twoFinger") { enterTwoFingerMode(); return; }
+          const [a, b] = Array.from(activePointers.values());
+          const midX = (a.x + b.x) * 0.5;
+          const midY = (a.y + b.y) * 0.5;
+          const dist = Math.hypot(b.x - a.x, b.y - a.y);
+          camX -= (midX - prevMidX) / cellSize;
+          camY -= (midY - prevMidY) / cellSize;
+          if (prevDist > 1 && dist > 1) zoomAt(midX, midY, dist / prevDist);
+          prevMidX = midX; prevMidY = midY; prevDist = dist;
+          return;
+        }
+
+        const [gx, gy] = screenToCell(e.clientX, e.clientY);
+
+        if (gestureMode === "moveSelection" && floating && movingSelection) {
+          floating.x = gx - moveOffsetX;
+          floating.y = gy - moveOffsetY;
+          return;
+        }
+
+        if (gestureMode === "selectRect" && dragSelect) {
+          dragSelect.curX = gx;
+          dragSelect.curY = gy;
+          return;
+        }
+
+        if (gestureMode === "paint") {
+          if (lastPaintedCoord) stageLine(lastPaintedCoord[0], lastPaintedCoord[1], gx, gy, paintTargetAlive);
+          else pendingEdits.set(pack(gx, gy), paintTargetAlive);
+          lastPaintedCoord = [gx, gy];
+        }
+      });
+
+      function releasePointer(e) {
+        if (e.pointerId !== undefined) activePointers.delete(e.pointerId);
+        mousePanning = false;
+        if (activePointers.size >= 2) { enterTwoFingerMode(); return; }
+        if (gestureMode === "paint" && activePointers.size === 0) {
+          commitPendingEdits();
+          gestureMode = "none";
+          lastPaintedCoord = null;
+        } else if (gestureMode === "selectRect" && activePointers.size === 0) {
+          if (pendingCommitOnTap && floating) {
+            commitFloating(false);
+            pendingCommitOnTap = false;
+          }
+          if (dragSelect) {
+            const isClick =
+              dragSelect.startX === dragSelect.curX &&
+              dragSelect.startY === dragSelect.curY;
+            if (!isClick || !floating) {
+              captureRectToFloating(dragSelect.startX, dragSelect.startY, dragSelect.curX, dragSelect.curY);
+            }
+            dragSelect = null;
+          }
+          gestureMode = "none";
+          syncSelectionUi();
+        } else if (gestureMode === "moveSelection" && activePointers.size === 0) {
+          movingSelection = false;
+          gestureMode = "none";
+        } else if (gestureMode === "twoFinger" && activePointers.size === 0) {
+          pendingEdits.clear();
+          gestureMode = "none";
+          lastPaintedCoord = null;
+        }
+      }
+
+      canvas.addEventListener("pointerup", releasePointer);
+      canvas.addEventListener("pointercancel", releasePointer);
+      canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+      canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.22 : 1 / 1.22);
+      }, { passive: false });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") spaceDown = true;
+        if (e.code === "Escape") cancelFloating();
+        if (e.code === "Enter" && floating) commitFloating(false);
+        if ((e.code === "Backspace" || e.code === "Delete") && floating) {
+          floating = null;
+          dragSelect = null;
+          pendingCommitOnTap = false;
+          syncSelectionUi();
+        }
+      });
+      window.addEventListener("keyup", (e) => { if (e.code === "Space") spaceDown = false; });
+
+      function formatCompact(n) {
+        if (n >= 1e12) return `${(n / 1e12).toFixed(1)}T`;
+        if (n >= 1e9) return `${(n / 1e9).toFixed(n % 1e9 === 0 ? 0 : 1)}G`;
+        if (n >= 1e6) return `${(n / 1e6).toFixed(n % 1e6 === 0 ? 0 : 1)}M`;
+        if (n >= 1e3) return `${(n / 1e3).toFixed(n % 1e3 === 0 ? 0 : 1)}k`;
+        return `${n}`;
+      }
+
+      function getLodStep(pxPerCell) {
+        const minPx = 28;
+        let step = 1;
+        while (step * pxPerCell < minPx && step < 1e18) {
+          step *= 4;
+        }
+        return step;
+      }
+
+      function drawGridStep(step, alpha, lineWidth, w, h) {
+        const px = step * cellSize;
+        if (alpha <= 0.01 || px < 4 || px > Math.max(w, h) * 4) return;
+
+        const left = Math.floor((camX - (w * 0.5) / cellSize) / step) * step;
+        const right = Math.ceil((camX + (w * 0.5) / cellSize) / step) * step;
+        const top = Math.floor((camY - (h * 0.5) / cellSize) / step) * step;
+        const bottom = Math.ceil((camY + (h * 0.5) / cellSize) / step) * step;
+
+        ctx.strokeStyle = `rgba(148, 163, 184, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = lineWidth;
+        ctx.beginPath();
+        for (let x = left; x <= right; x += step) {
+          const sx = Math.round((x - camX) * cellSize + w * 0.5) + 0.5;
+          if (sx >= -2 && sx <= w + 2) { ctx.moveTo(sx, 0); ctx.lineTo(sx, h); }
+        }
+        for (let y = top; y <= bottom; y += step) {
+          const sy = Math.round((y - camY) * cellSize + h * 0.5) + 0.5;
+          if (sy >= -2 && sy <= h + 2) { ctx.moveTo(0, sy); ctx.lineTo(w, sy); }
+        }
+        ctx.stroke();
+      }
+
+      function drawAxes(w, h) {
+        const ox = Math.round((0 - camX) * cellSize + w * 0.5) + 0.5;
+        const oy = Math.round((0 - camY) * cellSize + h * 0.5) + 0.5;
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (ox >= 0 && ox <= w) { ctx.moveTo(ox, 0); ctx.lineTo(ox, h); }
+        if (oy >= 0 && oy <= h) { ctx.moveTo(0, oy); ctx.lineTo(w, oy); }
+        ctx.stroke();
+      }
+
+      function drawScaleBar(step, w, h) {
+        const barPx = Math.min(160, Math.max(28, step * cellSize));
+        const x = 10;
+        const y = hud.classList.contains("hidden") ? h - 16 : h - 54;
+
+        ctx.strokeStyle = "rgba(226, 232, 240, 0.72)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + barPx, y);
+        ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4);
+        ctx.moveTo(x + barPx, y - 4); ctx.lineTo(x + barPx, y + 4);
+        ctx.stroke();
+
+        ctx.fillStyle = "rgba(226, 232, 240, 0.85)";
+        ctx.font = "600 11px system-ui, sans-serif";
+        ctx.fillText(`${formatCompact(step)}`, x + barPx + 6, y + 4);
+      }
+
+      function drawSelectionOverlay(w, h) {
+        ctx.save();
+        if (dragSelect) {
+          const minX = Math.min(dragSelect.startX, dragSelect.curX);
+          const maxX = Math.max(dragSelect.startX, dragSelect.curX);
+          const minY = Math.min(dragSelect.startY, dragSelect.curY);
+          const maxY = Math.max(dragSelect.startY, dragSelect.curY);
+          const sx = (minX - camX) * cellSize + w * 0.5;
+          const sy = (minY - camY) * cellSize + h * 0.5;
+          const sw = (maxX - minX + 1) * cellSize;
+          const sh = (maxY - minY + 1) * cellSize;
+          ctx.fillStyle = "rgba(245, 158, 11, 0.14)";
+          ctx.fillRect(sx, sy, sw, sh);
+          ctx.strokeStyle = "#f59e0b";
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([5, 4]);
+          ctx.strokeRect(sx, sy, sw, sh);
+        }
+
+        if (floating) {
+          const sx = (floating.x - camX) * cellSize + w * 0.5;
+          const sy = (floating.y - camY) * cellSize + h * 0.5;
+          const sw = floating.w * cellSize;
+          const sh = floating.h * cellSize;
+
+          ctx.fillStyle = "rgba(245, 158, 11, 0.08)";
+          ctx.fillRect(sx, sy, sw, sh);
+          ctx.strokeStyle = "#fbbf24";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 4]);
+          ctx.strokeRect(sx, sy, sw, sh);
+          ctx.setLineDash([]);
+
+          const gap = cellSize >= 6 ? 1 : 0;
+          const size = Math.max(0, cellSize - gap);
+          const shift = gap ? 0.5 : 0;
+          ctx.fillStyle = "rgba(251, 191, 36, 0.92)";
+          for (const [dx, dy] of floating.cells) {
+            const cx = (floating.x + dx - camX) * cellSize + w * 0.5 + shift;
+            const cy = (floating.y + dy - camY) * cellSize + h * 0.5 + shift;
+            ctx.fillRect(cx, cy, size, size);
+          }
+        }
+        ctx.restore();
+      }
+
+      function render(now) {
+        const w = window.innerWidth, h = window.innerHeight;
+        ctx.fillStyle = "#070b12";
+        ctx.fillRect(0, 0, w, h);
+
+        const step = getLodStep(cellSize);
+        const px = step * cellSize;
+        const fade = Math.min(1, Math.max(0, (px - 24) / 28));
+        const nextStep = step * 4;
+        const nextPx = nextStep * cellSize;
+        const nextFade = Math.min(1, Math.max(0, (nextPx - 28) / 140));
+
+        drawGridStep(step, 0.22 * fade, 1, w, h);
+        drawGridStep(nextStep, 0.26 * (1 - fade * 0.5) * nextFade, 1.4, w, h);
+        drawAxes(w, h);
+
+        const gap = cellSize >= 6 ? 1 : 0;
+        const size = Math.max(0, cellSize - gap);
+        const shift = gap ? 0.5 : 0;
+        const cull = cellSize > 0.05;
+        const minX = Math.floor(camX - (w * 0.5) / cellSize) - 1;
+        const maxX = Math.ceil(camX + (w * 0.5) / cellSize) + 1;
+        const minY = Math.floor(camY - (h * 0.5) / cellSize) - 1;
+        const maxY = Math.ceil(camY + (h * 0.5) / cellSize) + 1;
+
+        ctx.fillStyle = "#38bdf8";
+        for (let i = 0; i < cellXs.length; i++) {
+          const x = cellXs[i], y = cellYs[i];
+          if (pendingEdits.size > 0 && pendingEdits.get(pack(x, y)) === false) continue;
+          if (cull && (x < minX || x > maxX || y < minY || y > maxY)) continue;
+          const sx = (x - camX) * cellSize + w * 0.5 + shift;
+          const sy = (y - camY) * cellSize + h * 0.5 + shift;
+          ctx.fillRect(sx, sy, size, size);
+        }
+
+        ctx.fillStyle = "rgba(125, 211, 252, 0.72)";
+        for (const [k, makeAlive] of pendingEdits.entries()) {
+          if (!makeAlive) continue;
+          const x = unpackX(k), y = unpackY(k);
+          if (cull && (x < minX || x > maxX || y < minY || y > maxY)) continue;
+          const sx = (x - camX) * cellSize + w * 0.5 + shift;
+          const sy = (y - camY) * cellSize + h * 0.5 + shift;
+          ctx.fillRect(sx, sy, size, size);
+        }
+
+        drawSelectionOverlay(w, h);
+        drawScaleBar(step, w, h);
+
+        if (now - lastHudTime >= 120) {
+          lastHudTime = now;
+          genEl.textContent = formatCompact(generation);
+          popEl.textContent = formatCompact(cellXs.length + (floating ? floating.cells.length : 0));
+          gridEl.textContent = formatCompact(step);
+          const ratio = cellSize / BASE_CELL;
+          zoomEl.textContent = ratio >= 0.01 ? `${ratio.toFixed(1)}x` : `${ratio.toExponential(0)}x`;
+        }
+      }
+
+      function loop(now) {
+        const dt = Math.min(0.1, (now - lastTime) / 1000);
+        lastTime = now;
+
+        if (running && cellXs.length > 0) {
+          if (speedMode === "MAX") {
+            requestStepBatch(120, 8, true);
+          } else {
+            const baseHz = 6;
+            accum += dt * baseHz * speedMode;
+            const cap = speedMode >= 50 ? 32 : 120;
+            const steps = Math.min(cap, Math.floor(accum));
+            if (steps >= 1) {
+              accum -= steps;
+              requestStepBatch(steps, 7, speedMode >= 50);
+            }
+          }
+        }
+
+        render(now);
+        requestAnimationFrame(loop);
+      }
+
+      const initCoords = [[1,0],[2,1],[0,2],[1,2],[2,2]];
+      applyCoordsToWorker(initCoords, true);
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
