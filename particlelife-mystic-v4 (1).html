@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>無限パーティクルライフ</title>
+  <style>
+    :root {
+      --bg: #030612;
+      --panel: rgba(10, 17, 34, 0.82);
+      --border: rgba(148, 163, 184, 0.24);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --play: #22c55e;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100vw; height: 100dvh;
+      overflow: hidden; overscroll-behavior: none;
+      background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", sans-serif;
+      user-select: none; -webkit-user-select: none;
+    }
+    #canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100dvh;
+      display: block; touch-action: none;
+    }
+    .hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+    .bar {
+      pointer-events: auto; position: fixed; display: flex; align-items: center; gap: 4px;
+      background: var(--panel); backdrop-filter: blur(8px);
+      border: 1px solid var(--border); border-radius: 10px; padding: 4px;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+    }
+    .top-bar {
+      top: calc(env(safe-area-inset-top, 0px) + 6px); left: 6px;
+      max-width: calc(100vw - 60px); overflow-x: auto; scrollbar-width: none;
+    }
+    .top-bar::-webkit-scrollbar { display: none; }
+    .toggle-ui { top: calc(env(safe-area-inset-top, 0px) + 6px); right: 6px; }
+    .bottom-bar {
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); left: 6px; right: 6px;
+      justify-content: space-between; padding: 4px 8px;
+    }
+    button, select, input[type="number"] {
+      height: 32px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border);
+      background: rgba(24, 35, 58, 0.9); color: var(--text); font-size: 12px; font-weight: 600;
+      cursor: pointer; touch-action: manipulation; white-space: nowrap; flex-shrink: 0;
+    }
+    button:active { transform: scale(0.96); }
+    #togglePlayBtn.running { background: rgba(34, 197, 94, 0.25); border-color: var(--play); color: #dcfce7; }
+    #touchModeBtn.repel-mode, #areaModeBtn.area-mode {
+      background: rgba(56, 189, 248, 0.24); border-color: var(--accent); color: #e0f2fe;
+    }
+    .color-btn { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+    .color-btn.active { border-color: #fff; transform: scale(1.12); box-shadow: 0 0 10px rgba(255,255,255,0.45); }
+    .brush-wrap { display: flex; align-items: center; gap: 4px; padding: 0 4px; font-size: 11px; color: var(--muted); flex-shrink: 0; }
+    .brush-wrap input[type="range"] { width: 56px; accent-color: var(--accent); cursor: pointer; }
+    .stats { display: flex; gap: 8px; align-items: center; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .stats strong { color: var(--text); font-weight: 600; }
+    .zoom-group { display: flex; gap: 3px; flex-shrink: 0; }
+    .zoom-group button { width: 28px; padding: 0; }
+    .zoom-group #fitBtn { width: auto; padding: 0 7px; }
+    .rule-panel {
+      pointer-events: auto; position: fixed; top: calc(env(safe-area-inset-top, 0px) + 52px); left: 6px;
+      background: rgba(10, 17, 34, 0.96); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 12px; padding: 8px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65); display: none; flex-direction: column; gap: 6px;
+      max-width: calc(100vw - 12px);
+    }
+    .rule-panel.open { display: flex; }
+    .rule-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
+    .rule-actions { display: flex; gap: 4px; }
+    .rule-actions button { height: 26px; font-size: 11px; padding: 0 7px; }
+    .matrix-grid { display: grid; grid-template-columns: 20px repeat(6, 38px); gap: 3px; align-items: center; justify-items: center; }
+    .dot { width: 14px; height: 14px; border-radius: 50%; }
+    .m-cell {
+      width: 38px; height: 28px; padding: 0; border-radius: 6px; font-size: 10px; font-weight: 700;
+      font-variant-numeric: tabular-nums; border: 1px solid rgba(255,255,255,0.14); color: #fff;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.7);
+    }
+    .m-cell.selected { outline: 2px solid #fff; outline-offset: -1px; }
+    .fine-editor {
+      display: flex; align-items: center; gap: 6px; padding-top: 4px;
+      border-top: 1px solid rgba(148,163,184,0.18); font-size: 11px; color: var(--muted); flex-wrap: wrap;
+    }
+    .pair-badge { display: inline-flex; align-items: center; gap: 3px; color: var(--text); font-weight: 600; }
+    .fine-editor input[type="range"] { flex: 1 1 90px; min-width: 80px; accent-color: var(--accent); cursor: pointer; }
+    .fine-editor input[type="number"] {
+      width: 64px; height: 26px; padding: 0 6px; font-size: 11px; font-variant-numeric: tabular-nums;
+      cursor: text; user-select: text; -webkit-user-select: text;
+    }
+    .fine-editor button { height: 26px; padding: 0 7px; font-size: 11px; }
+    .hud.hidden .top-bar, .hud.hidden .bottom-bar, .hud.hidden .rule-panel { display: none; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div id="hud" class="hud">
+    <div class="bar top-bar">
+      <button id="togglePlayBtn" type="button" class="running">❚❚</button>
+      <select id="speedSelect" aria-label="倍速">
+        <option value="1" selected>1x</option>
+        <option value="2">2x</option>
+        <option value="5">5x</option>
+        <option value="10">10x</option>
+      </select>
+      <button id="touchModeBtn" type="button" class="repel-mode">✋斥力</button>
+      <button id="areaModeBtn" type="button">∞無限</button>
+      <button id="openRuleBtn" type="button">⚙ルール</button>
+      <button id="addBtn" type="button">+200</button>
+      <button id="clearBtn" type="button">消去</button>
+      <div class="brush-wrap">
+        <span>太さ</span>
+        <input id="brushSlider" type="range" min="1" max="5" step="1" value="2" />
+      </div>
+      <div id="colorPalette" style="display:flex;gap:3px;padding:0 2px;"></div>
+    </div>
+    <div class="bar toggle-ui"><button id="uiBtn" type="button">UI</button></div>
+    <div id="rulePanel" class="rule-panel">
+      <div class="rule-header">
+        <span>行→列の力（タップで巡回・下で微調整）</span>
+        <div class="rule-actions">
+          <button id="randRuleBtn" type="button">🎲</button>
+          <button id="symRuleBtn" type="button">対称</button>
+          <button id="zeroRuleBtn" type="button">0</button>
+          <button id="closeRuleBtn" type="button">×</button>
+        </div>
+      </div>
+      <div id="matrixGrid" class="matrix-grid"></div>
+      <div class="fine-editor">
+        <span class="pair-badge"><span id="selRowDot" class="dot"></span><span>→</span><span id="selColDot" class="dot"></span></span>
+        <input id="fineSlider" type="range" min="-1" max="1" step="0.01" value="0" />
+        <input id="fineNumber" type="number" min="-1" max="1" step="0.01" value="0.00" />
+        <button id="flipSignBtn" type="button">±</button>
+        <button id="resetCellBtn" type="button">0</button>
+      </div>
+    </div>
+    <div class="bar bottom-bar">
+      <div class="stats">
+        <span>N:<strong id="popEl">0</strong></span>
+        <span>枠:<strong id="gridEl">100</strong></span>
+        <span>Z:<strong id="zoomEl">1.0x</strong></span>
+      </div>
+      <div class="zoom-group">
+        <button id="zoomOutBtn" type="button">－</button>
+        <button id="zoomInBtn" type="button">＋</button>
+        <button id="fitBtn" type="button">全体</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("canvas");
+      const gl = canvas.getContext("webgl2", {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        preserveDrawingBuffer: true,
+        powerPreference: "high-performance",
+        desynchronized: true,
+      });
+      const useWebGL = !!gl;
+      const ctx2d = useWebGL ? null : canvas.getContext("2d", { alpha: false });
+
+      const COLORS = ["#ff5c8a", "#ffd166", "#2ec4b6", "#4ea8de", "#b5838d", "#72efdd"];
+      const RGB = [
+        [1.00, 0.36, 0.56],
+        [1.00, 0.82, 0.40],
+        [0.18, 0.78, 0.72],
+        [0.32, 0.68, 0.96],
+        [0.75, 0.48, 0.98],
+        [0.45, 0.95, 0.88],
+      ];
+      const NUM_TYPES = COLORS.length;
+
+      // WebGL2 シェーダ（神秘的な加算発光 + 縮小しても丸い光点）
+      let progFade = null, progOrb = null, progGrid = null;
+      let posBuf = null, instBuf = null, quadBuf = null;
+      let uFadeAlpha = null;
+      let uOrbRes = null, uOrbCam = null, uOrbZoom = null, uOrbTime = null;
+      let uGridRes = null, uGridCam = null, uGridZoom = null, uGridStep = null;
+
+      function compileShader(type, src) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        return s;
+      }
+
+      if (useWebGL) {
+        const vsQuad = `#version 300 es
+          layout(location=0) in vec2 aPos;
+          void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }`;
+        const fsFade = `#version 300 es
+          precision highp float;
+          uniform float uAlpha;
+          out vec4 fragColor;
+          void main(){ fragColor = vec4(0.012, 0.022, 0.065, uAlpha); }`;
+        progFade = gl.createProgram();
+        gl.attachShader(progFade, compileShader(gl.VERTEX_SHADER, vsQuad));
+        gl.attachShader(progFade, compileShader(gl.FRAGMENT_SHADER, fsFade));
+        gl.linkProgram(progFade);
+        uFadeAlpha = gl.getUniformLocation(progFade, "uAlpha");
+
+        const vsGrid = `#version 300 es
+          layout(location=0) in vec2 aPos;
+          uniform vec2 uRes, uCam;
+          uniform float uZoom, uStep;
+          out vec2 vWorld;
+          void main(){
+            vec2 screen = (aPos * 0.5 + 0.5) * uRes;
+            vWorld = uCam + (screen - uRes * 0.5) / uZoom;
+            gl_Position = vec4(aPos, 0.0, 1.0);
+          }`;
+        const fsGrid = `#version 300 es
+          precision highp float;
+          in vec2 vWorld;
+          uniform float uStep, uZoom;
+          out vec4 fragColor;
+          void main(){
+            vec2 g = abs(fract(vWorld / uStep - 0.5) - 0.5) / max(fwidth(vWorld / uStep), 1e-5);
+            float line = 1.0 - min(min(g.x, g.y), 1.0);
+            float axis = smoothstep(1.5 / max(uZoom, 1e-5), 0.0, min(abs(vWorld.x), abs(vWorld.y)));
+            vec3 col = mix(vec3(0.28, 0.45, 0.68) * line * 0.14, vec3(0.35, 0.80, 1.0) * 0.25, axis);
+            fragColor = vec4(col, max(line * 0.14, axis * 0.25));
+          }`;
+        progGrid = gl.createProgram();
+        gl.attachShader(progGrid, compileShader(gl.VERTEX_SHADER, vsGrid));
+        gl.attachShader(progGrid, compileShader(gl.FRAGMENT_SHADER, fsGrid));
+        gl.linkProgram(progGrid);
+        uGridRes = gl.getUniformLocation(progGrid, "uRes");
+        uGridCam = gl.getUniformLocation(progGrid, "uCam");
+        uGridZoom = gl.getUniformLocation(progGrid, "uZoom");
+        uGridStep = gl.getUniformLocation(progGrid, "uStep");
+
+        const vsOrb = `#version 300 es
+          layout(location=0) in vec2 iPos;
+          layout(location=1) in float iType;
+          layout(location=2) in float iSpeed;
+          uniform vec2 uRes, uCam;
+          uniform float uZoom, uTime;
+          out vec3 vColor;
+          out float vEnergy;
+          void main(){
+            vec2 screen = (iPos - uCam) * uZoom + uRes * 0.5;
+            vec2 clip = (screen / uRes) * 2.0 - 1.0;
+            clip.y = -clip.y;
+            float baseSize = clamp(uZoom * 10.0, 3.5, 36.0);
+            gl_Position = vec4(clip, 0.0, 1.0);
+            gl_PointSize = baseSize;
+            int t = int(iType);
+            vec3 c = vec3(1.0, 0.36, 0.56);
+            if (t == 1) c = vec3(1.00, 0.82, 0.40);
+            else if (t == 2) c = vec3(0.18, 0.78, 0.72);
+            else if (t == 3) c = vec3(0.32, 0.68, 0.96);
+            else if (t == 4) c = vec3(0.75, 0.48, 0.98);
+            else if (t == 5) c = vec3(0.45, 0.95, 0.88);
+            float pulse = 0.85 + 0.15 * sin(uTime * 0.003 + iPos.x * 0.03 + iPos.y * 0.03);
+            vColor = c * pulse;
+            vEnergy = clamp(iSpeed * 0.015, 0.0, 1.0);
+          }`;
+        const fsOrb = `#version 300 es
+          precision highp float;
+          in vec3 vColor;
+          in float vEnergy;
+          out vec4 fragColor;
+          void main(){
+            vec2 p = gl_PointCoord * 2.0 - 1.0;
+            float r2 = dot(p, p);
+            if (r2 > 1.0) discard;
+            float r = sqrt(r2);
+            float disc = smoothstep(1.0, 0.65, r) * 0.22;
+            float halo = pow(1.0 - r, 2.8) * 0.14;
+            float core = smoothstep(0.55, 0.05, r) * (0.38 + 0.14 * vEnergy);
+            vec3 col = vColor * (disc + halo + core * 0.75) + vec3(0.75, 0.85, 1.0) * smoothstep(0.22, 0.0, r) * 0.10;
+            float alpha = clamp(disc + halo + core, 0.0, 0.75);
+            fragColor = vec4(col * alpha, alpha);
+          }`;
+        progOrb = gl.createProgram();
+        gl.attachShader(progOrb, compileShader(gl.VERTEX_SHADER, vsOrb));
+        gl.attachShader(progOrb, compileShader(gl.FRAGMENT_SHADER, fsOrb));
+        gl.linkProgram(progOrb);
+        uOrbRes = gl.getUniformLocation(progOrb, "uRes");
+        uOrbCam = gl.getUniformLocation(progOrb, "uCam");
+        uOrbZoom = gl.getUniformLocation(progOrb, "uZoom");
+        uOrbTime = gl.getUniformLocation(progOrb, "uTime");
+
+        quadBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+
+        instBuf = gl.createBuffer();
+      }
+
+      // 物理パラメータ
+      const R_MAX = 90, INV_R = 1 / R_MAX, R_MAX_SQ = R_MAX * R_MAX;
+      const BETA = 0.3, FORCE_SCALE = 180, FRICTION_HALF_LIFE = 0.04, DT = 0.02;
+      const BASE_FRICTION = Math.pow(0.5, DT / FRICTION_HALF_LIFE);
+      const REPEL_FRICTION = Math.pow(0.5, DT / 0.14);
+
+      const LUT_SIZE = 1024, LUT_SCALE = LUT_SIZE / R_MAX_SQ;
+      const repelLut = new Float32Array(LUT_SIZE);
+      const attractLut = new Float32Array(LUT_SIZE);
+      for (let k = 1; k < LUT_SIZE; k++) {
+        const d = Math.sqrt((k + 0.5) / LUT_SCALE);
+        const rNorm = d * INV_R;
+        if (rNorm < BETA) repelLut[k] = (rNorm / BETA - 1) / d;
+        else if (rNorm < 1) attractLut[k] = (1 - Math.abs(2 * rNorm - 1 - BETA) / (1 - BETA)) / d;
+      }
+
+      let capacity = 2048, count = 0;
+      let px = new Float32Array(capacity), py = new Float32Array(capacity);
+      let vx = new Float32Array(capacity), vy = new Float32Array(capacity);
+      let pt = new Uint8Array(capacity);
+      let px2 = new Float32Array(capacity), py2 = new Float32Array(capacity);
+      let vx2 = new Float32Array(capacity), vy2 = new Float32Array(capacity);
+      let pt2 = new Uint8Array(capacity);
+      let fxArr = new Float32Array(capacity), fyArr = new Float32Array(capacity);
+      let pHash = new Int32Array(capacity);
+      let instData = new Float32Array(capacity * 4);
+
+      const HASH_SIZE = 16384, HASH_MASK = HASH_SIZE - 1;
+      const cellCount = new Int32Array(HASH_SIZE);
+      const cellStart = new Int32Array(HASH_SIZE);
+      const cellCursor = new Int32Array(HASH_SIZE);
+      const neighborBuckets = new Int32Array(5);
+
+      function ensureCapacity(needed) {
+        if (needed <= capacity) return;
+        let nextCap = capacity;
+        while (nextCap < needed) nextCap *= 2;
+        const r32 = (a) => { const n = new Float32Array(nextCap); n.set(a); return n; };
+        const r8 = (a) => { const n = new Uint8Array(nextCap); n.set(a); return n; };
+        px = r32(px); py = r32(py); vx = r32(vx); vy = r32(vy); pt = r8(pt);
+        px2 = new Float32Array(nextCap); py2 = new Float32Array(nextCap);
+        vx2 = new Float32Array(nextCap); vy2 = new Float32Array(nextCap); pt2 = new Uint8Array(nextCap);
+        fxArr = new Float32Array(nextCap); fyArr = new Float32Array(nextCap);
+        pHash = new Int32Array(nextCap);
+        instData = new Float32Array(nextCap * 4);
+        capacity = nextCap;
+      }
+
+      const matrixFlat = new Float32Array(NUM_TYPES * NUM_TYPES);
+      let selectedType = 0, selRow = 0, selCol = 0;
+      let speedMultiplier = 1, touchMode = "repel", areaMode = false, brushLevel = 2;
+      let repelActive = false, repelX = 0, repelY = 0;
+      const REPEL_SCREEN_RADIUS = 48;
+
+      let camX = 0, camY = 0, zoom = 1.0;
+      const MIN_ZOOM = 1e-18, MAX_ZOOM = 80;
+      let viewW = window.innerWidth, viewH = window.innerHeight, dpr = 1;
+      let running = true, lastHudTime = 0;
+
+      const activePointers = new Map();
+      let gestureMode = "none", pendingTimer = null, pendingPos = null;
+      let prevMidX = 0, prevMidY = 0, prevDist = 0, lastSpawnTime = 0;
+      let spaceDown = false, mousePanning = false, lastMouseX = 0, lastMouseY = 0;
+
+      const hud = document.getElementById("hud");
+      const uiBtn = document.getElementById("uiBtn");
+      const togglePlayBtn = document.getElementById("togglePlayBtn");
+      const speedSelect = document.getElementById("speedSelect");
+      const touchModeBtn = document.getElementById("touchModeBtn");
+      const areaModeBtn = document.getElementById("areaModeBtn");
+      const brushSlider = document.getElementById("brushSlider");
+      const openRuleBtn = document.getElementById("openRuleBtn");
+      const rulePanel = document.getElementById("rulePanel");
+      const closeRuleBtn = document.getElementById("closeRuleBtn");
+      const randRuleBtn = document.getElementById("randRuleBtn");
+      const symRuleBtn = document.getElementById("symRuleBtn");
+      const zeroRuleBtn = document.getElementById("zeroRuleBtn");
+      const matrixGrid = document.getElementById("matrixGrid");
+      const selRowDot = document.getElementById("selRowDot");
+      const selColDot = document.getElementById("selColDot");
+      const fineSlider = document.getElementById("fineSlider");
+      const fineNumber = document.getElementById("fineNumber");
+      const flipSignBtn = document.getElementById("flipSignBtn");
+      const resetCellBtn = document.getElementById("resetCellBtn");
+      const addBtn = document.getElementById("addBtn");
+      const clearBtn = document.getElementById("clearBtn");
+      const colorPalette = document.getElementById("colorPalette");
+      const zoomInBtn = document.getElementById("zoomInBtn");
+      const zoomOutBtn = document.getElementById("zoomOutBtn");
+      const fitBtn = document.getElementById("fitBtn");
+      const popEl = document.getElementById("popEl");
+      const gridEl = document.getElementById("gridEl");
+      const zoomEl = document.getElementById("zoomEl");
+
+      const colorButtons = [];
+      COLORS.forEach((c, idx) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "color-btn" + (idx === 0 ? " active" : "");
+        b.style.background = c;
+        b.addEventListener("click", () => {
+          selectedType = idx;
+          colorButtons.forEach((btn, i) => btn.classList.toggle("active", i === idx));
+          if (touchMode !== "spawn") { touchMode = "spawn"; updateTouchModeBtn(); }
+        });
+        colorButtons.push(b); colorPalette.appendChild(b);
+      });
+
+      function updateTouchModeBtn() {
+        touchModeBtn.textContent = touchMode === "repel" ? "✋斥力" : "＋配置";
+        touchModeBtn.classList.toggle("repel-mode", touchMode === "repel");
+      }
+      function updateAreaModeBtn() {
+        areaModeBtn.textContent = areaMode ? "□エリア" : "∞無限";
+        areaModeBtn.classList.toggle("area-mode", areaMode);
+      }
+      function valToColor(v) {
+        const a = Math.min(1, Math.abs(v));
+        if (v > 0.005) return `rgba(34,197,94,${(0.22 + 0.68 * a).toFixed(2)})`;
+        if (v < -0.005) return `rgba(239,68,68,${(0.22 + 0.68 * a).toFixed(2)})`;
+        return "rgba(51,65,85,0.7)";
+      }
+      function clampRule(v) { return !Number.isFinite(v) ? 0 : Math.round(Math.min(1, Math.max(-1, v)) * 100) / 100; }
+      function formatRule(v) {
+        if (Math.abs(v) < 0.005) return "0";
+        return (v > 0 ? "+" : "") + v.toFixed(2).replace(/\.?0+$/, "");
+      }
+
+      const matrixButtons = [];
+      function buildMatrixUI() {
+        matrixGrid.innerHTML = "";
+        matrixGrid.appendChild(document.createElement("div"));
+        for (let j = 0; j < NUM_TYPES; j++) {
+          const d = document.createElement("div"); d.className = "dot"; d.style.background = COLORS[j];
+          matrixGrid.appendChild(d);
+        }
+        matrixButtons.length = 0;
+        for (let i = 0; i < NUM_TYPES; i++) {
+          const d = document.createElement("div"); d.className = "dot"; d.style.background = COLORS[i];
+          matrixGrid.appendChild(d);
+          const row = [];
+          for (let j = 0; j < NUM_TYPES; j++) {
+            const b = document.createElement("button"); b.type = "button"; b.className = "m-cell";
+            b.addEventListener("click", () => {
+              const wasSel = selRow === i && selCol === j;
+              selRow = i; selCol = j;
+              if (wasSel) {
+                const idx = i * NUM_TYPES + j;
+                const steps = [-1, -0.5, 0, 0.5, 1];
+                let k = steps.findIndex(s => Math.abs(matrixFlat[idx] - s) < 0.2);
+                matrixFlat[idx] = steps[((k === -1 ? 2 : k) + 1) % steps.length];
+              }
+              updateMatrixUI();
+            });
+            matrixGrid.appendChild(b); row.push(b);
+          }
+          matrixButtons.push(row);
+        }
+        updateMatrixUI();
+      }
+      function syncFineEditor() {
+        const v = matrixFlat[selRow * NUM_TYPES + selCol];
+        selRowDot.style.background = COLORS[selRow]; selColDot.style.background = COLORS[selCol];
+        fineSlider.value = v.toFixed(2);
+        if (document.activeElement !== fineNumber) fineNumber.value = v.toFixed(2);
+      }
+      function updateMatrixUI() {
+        for (let i = 0; i < NUM_TYPES; i++) for (let j = 0; j < NUM_TYPES; j++) {
+          const v = matrixFlat[i * NUM_TYPES + j], b = matrixButtons[i][j];
+          b.textContent = formatRule(v); b.style.background = valToColor(v);
+          b.classList.toggle("selected", i === selRow && j === selCol);
+        }
+        syncFineEditor();
+      }
+      function setSelectedRuleValue(v) { matrixFlat[selRow * NUM_TYPES + selCol] = clampRule(v); updateMatrixUI(); }
+      fineSlider.addEventListener("input", e => setSelectedRuleValue(Number(e.target.value)));
+      fineNumber.addEventListener("input", e => {
+        const raw = e.target.value;
+        if (raw === "" || raw === "-" || raw === ".") return;
+        const p = Number(raw); if (!Number.isFinite(p)) return;
+        const c = clampRule(p); matrixFlat[selRow * NUM_TYPES + selCol] = c;
+        fineSlider.value = c.toFixed(2);
+        const b = matrixButtons[selRow][selCol]; b.textContent = formatRule(c); b.style.background = valToColor(c);
+      });
+      fineNumber.addEventListener("blur", syncFineEditor);
+      flipSignBtn.addEventListener("click", () => setSelectedRuleValue(-matrixFlat[selRow * NUM_TYPES + selCol]));
+      resetCellBtn.addEventListener("click", () => setSelectedRuleValue(0));
+
+      function randomizeRules() {
+        for (let i = 0; i < NUM_TYPES * NUM_TYPES; i++) matrixFlat[i] = Math.round((Math.random() * 2 - 1) * 10) / 10;
+        if (matrixButtons.length) updateMatrixUI();
+      }
+      function symmetrizeRules() {
+        for (let i = 0; i < NUM_TYPES; i++) for (let j = i + 1; j < NUM_TYPES; j++) {
+          const a = i * NUM_TYPES + j, b = j * NUM_TYPES + i;
+          const avg = clampRule((matrixFlat[a] + matrixFlat[b]) * 0.5);
+          matrixFlat[a] = matrixFlat[b] = avg;
+        }
+        updateMatrixUI();
+      }
+      function zeroRules() { matrixFlat.fill(0); updateMatrixUI(); }
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        viewW = window.innerWidth; viewH = window.innerHeight;
+        canvas.width = Math.max(1, Math.floor(viewW * dpr));
+        canvas.height = Math.max(1, Math.floor(viewH * dpr));
+        if (useWebGL) gl.viewport(0, 0, canvas.width, canvas.height);
+        else ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener("resize", resize);
+      resize();
+
+      function wrapCoord(v, min, span) { let r = (v - min) % span; return (r < 0 ? r + span : r) + min; }
+      function modPositive(n, m) { const r = n % m; return r < 0 ? r + m : r; }
+
+      function spawnParticle(x, y, type) {
+        ensureCapacity(count + 1);
+        px[count] = x; py[count] = y;
+        vx[count] = (Math.random() - 0.5) * 10; vy[count] = (Math.random() - 0.5) * 10;
+        pt[count] = type; count++;
+      }
+      function spawnCluster(cx, cy, n, radius) {
+        ensureCapacity(count + n);
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * radius;
+          spawnParticle(cx + Math.cos(a) * r, cy + Math.sin(a) * r, Math.floor(Math.random() * NUM_TYPES));
+        }
+      }
+      function screenToWorld(sx, sy) { return [camX + (sx - viewW * 0.5) / zoom, camY + (sy - viewH * 0.5) / zoom]; }
+      function zoomAt(sx, sy, factor) {
+        if (areaMode) return;
+        const [bx, by] = screenToWorld(sx, sy);
+        zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * factor));
+        camX = bx - (sx - viewW * 0.5) / zoom; camY = by - (sy - viewH * 0.5) / zoom;
+      }
+      function fitView() {
+        if (areaMode || count === 0) { camX = 0; camY = 0; zoom = 1; return; }
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (let i = 0; i < count; i++) {
+          const x = px[i], y = py[i];
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+        }
+        zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(viewW * 0.85 / Math.max(100, maxX - minX + 80), viewH * 0.85 / Math.max(100, maxY - minY + 80))));
+        camX = (minX + maxX) * 0.5; camY = (minY + maxY) * 0.5;
+      }
+      function hashCell(gx, gy) { return ((gx * 73856093) ^ (gy * 19349663)) & HASH_MASK; }
+
+      function stepPhysics() {
+        if (count === 0) return;
+        const areaW = viewW / zoom, areaH = viewH / zoom, halfAW = areaW * 0.5, halfAH = areaH * 0.5;
+        const minX = camX - halfAW, minY = camY - halfAH;
+        const cols = areaMode ? Math.max(1, Math.floor(areaW * INV_R)) : 1;
+        const rows = areaMode ? Math.max(1, Math.floor(areaH * INV_R)) : 1;
+        const invCellW = areaMode ? (cols / areaW) : INV_R;
+        const invCellH = areaMode ? (rows / areaH) : INV_R;
+
+        cellCount.fill(0);
+        for (let i = 0; i < count; i++) {
+          let gx = Math.floor((px[i] - minX) * invCellW), gy = Math.floor((py[i] - minY) * invCellH);
+          if (areaMode) { gx = modPositive(gx, cols); gy = modPositive(gy, rows); }
+          const h = hashCell(gx, gy); pHash[i] = h; cellCount[h]++;
+        }
+        let sum = 0;
+        for (let b = 0; b < HASH_SIZE; b++) { cellStart[b] = cellCursor[b] = sum; sum += cellCount[b]; }
+        for (let i = 0; i < count; i++) {
+          const d = cellCursor[pHash[i]]++;
+          px2[d] = px[i]; py2[d] = py[i]; vx2[d] = vx[i]; vy2[d] = vy[i]; pt2[d] = pt[i];
+        }
+        let t;
+        t = px; px = px2; px2 = t; t = py; py = py2; py2 = t;
+        t = vx; vx = vx2; vx2 = t; t = vy; vy = vy2; vy2 = t;
+        const tu = pt; pt = pt2; pt2 = tu;
+
+        fxArr.fill(0, 0, count); fyArr.fill(0, 0, count);
+        const offsets = [1, 0, -1, 1, 0, 1, 1, 1];
+
+        for (let i = 0; i < count; ) {
+          let gx = Math.floor((px[i] - minX) * invCellW), gy = Math.floor((py[i] - minY) * invCellH);
+          if (areaMode) { gx = modPositive(gx, cols); gy = modPositive(gy, rows); }
+          const selfB = hashCell(gx, gy), startA = cellStart[selfB], endA = startA + cellCount[selfB];
+
+          for (let a = startA; a < endA; a++) {
+            const x1 = px[a], y1 = py[a], t1 = pt[a], row1 = t1 * NUM_TYPES;
+            let fxi = fxArr[a], fyi = fyArr[a];
+            for (let b = a + 1; b < endA; b++) {
+              let ddx = px[b] - x1, ddy = py[b] - y1;
+              if (areaMode) {
+                if (ddx > halfAW) ddx -= areaW; else if (ddx < -halfAW) ddx += areaW;
+                if (ddy > halfAH) ddy -= areaH; else if (ddy < -halfAH) ddy += areaH;
+              }
+              const d2 = ddx * ddx + ddy * ddy;
+              if (d2 > 0 && d2 < R_MAX_SQ) {
+                const idx = (d2 * LUT_SCALE) | 0, rep = repelLut[idx], t2 = pt[b];
+                if (rep !== 0) {
+                  const fx = ddx * rep, fy = ddy * rep;
+                  fxi += fx; fyi += fy; fxArr[b] -= fx; fyArr[b] -= fy;
+                } else {
+                  const att = attractLut[idx];
+                  const f1 = att * matrixFlat[row1 + t2], f2 = att * matrixFlat[t2 * NUM_TYPES + t1];
+                  fxi += ddx * f1; fyi += ddy * f1; fxArr[b] -= ddx * f2; fyArr[b] -= ddy * f2;
+                }
+              }
+            }
+            fxArr[a] = fxi; fyArr[a] = fyi;
+          }
+
+          let nbCount = 0;
+          for (let k = 0; k < 8; k += 2) {
+            let ncx = gx + offsets[k], ncy = gy + offsets[k + 1];
+            if (areaMode) { ncx = modPositive(ncx, cols); ncy = modPositive(ncy, rows); }
+            const nb = hashCell(ncx, ncy);
+            if (nb === selfB || cellCount[nb] === 0) continue;
+            let dup = false;
+            for (let s = 0; s < nbCount; s++) if (neighborBuckets[s] === nb) { dup = true; break; }
+            if (!dup) neighborBuckets[nbCount++] = nb;
+          }
+
+          for (let s = 0; s < nbCount; s++) {
+            const nb = neighborBuckets[s], startB = cellStart[nb], endB = startB + cellCount[nb];
+            for (let a = startA; a < endA; a++) {
+              const x1 = px[a], y1 = py[a], t1 = pt[a], row1 = t1 * NUM_TYPES;
+              let fxi = fxArr[a], fyi = fyArr[a];
+              for (let b = startB; b < endB; b++) {
+                let ddx = px[b] - x1, ddy = py[b] - y1;
+                if (areaMode) {
+                  if (ddx > halfAW) ddx -= areaW; else if (ddx < -halfAW) ddx += areaW;
+                  if (ddy > halfAH) ddy -= areaH; else if (ddy < -halfAH) ddy += areaH;
+                }
+                const d2 = ddx * ddx + ddy * ddy;
+                if (d2 > 0 && d2 < R_MAX_SQ) {
+                  const idx = (d2 * LUT_SCALE) | 0, rep = repelLut[idx], t2 = pt[b];
+                  if (rep !== 0) {
+                    const fx = ddx * rep, fy = ddy * rep;
+                    fxi += fx; fyi += fy; fxArr[b] -= fx; fyArr[b] -= fy;
+                  } else {
+                    const att = attractLut[idx];
+                    const f1 = att * matrixFlat[row1 + t2], f2 = att * matrixFlat[t2 * NUM_TYPES + t1];
+                    fxi += ddx * f1; fyi += ddy * f1; fxArr[b] -= ddx * f2; fyArr[b] -= ddy * f2;
+                  }
+                }
+              }
+              fxArr[a] = fxi; fyArr[a] = fyi;
+            }
+          }
+          i = endA;
+        }
+
+        const forceDt = FORCE_SCALE * DT;
+        const repelWorldR = REPEL_SCREEN_RADIUS / Math.max(0.05, zoom), repelWorldRSq = repelWorldR * repelWorldR;
+        const repelDt = 9500 * DT;
+        for (let i = 0; i < count; i++) {
+          let nvx = vx[i] * BASE_FRICTION + fxArr[i] * forceDt;
+          let nvy = vy[i] * BASE_FRICTION + fyArr[i] * forceDt;
+          if (repelActive) {
+            let rx = px[i] - repelX, ry = py[i] - repelY;
+            if (areaMode) {
+              if (rx > halfAW) rx -= areaW; else if (rx < -halfAW) rx += areaW;
+              if (ry > halfAH) ry -= areaH; else if (ry < -halfAH) ry += areaH;
+            }
+            const rd2 = rx * rx + ry * ry;
+            if (rd2 < repelWorldRSq) {
+              const rd = Math.sqrt(rd2) || 0.001, falloff = 1 - rd / repelWorldR, push = (0.35 + 0.65 * falloff) * repelDt;
+              nvx = vx[i] * REPEL_FRICTION + fxArr[i] * forceDt + (rx / rd) * push;
+              nvy = vy[i] * REPEL_FRICTION + fyArr[i] * forceDt + (ry / rd) * push;
+            }
+          }
+          vx[i] = nvx; vy[i] = nvy;
+        }
+        if (areaMode) {
+          for (let i = 0; i < count; i++) {
+            px[i] = wrapCoord(px[i] + vx[i] * DT, minX, areaW);
+            py[i] = wrapCoord(py[i] + vy[i] * DT, minY, areaH);
+          }
+        } else {
+          for (let i = 0; i < count; i++) { px[i] += vx[i] * DT; py[i] += vy[i] * DT; }
+        }
+      }
+
+      // UIイベント
+      uiBtn.addEventListener("click", () => hud.classList.toggle("hidden"));
+      togglePlayBtn.addEventListener("click", () => {
+        running = !running; togglePlayBtn.textContent = running ? "❚❚" : "▶";
+        togglePlayBtn.classList.toggle("running", running);
+      });
+      speedSelect.addEventListener("change", e => speedMultiplier = Number(e.target.value));
+      touchModeBtn.addEventListener("click", () => { touchMode = touchMode === "repel" ? "spawn" : "repel"; updateTouchModeBtn(); });
+      areaModeBtn.addEventListener("click", () => {
+        areaMode = !areaMode; updateAreaModeBtn();
+        if (areaMode) {
+          const areaW = viewW / zoom, areaH = viewH / zoom, minX = camX - areaW * 0.5, minY = camY - areaH * 0.5;
+          for (let i = 0; i < count; i++) { px[i] = wrapCoord(px[i], minX, areaW); py[i] = wrapCoord(py[i], minY, areaH); }
+        }
+      });
+      brushSlider.addEventListener("input", e => brushLevel = Number(e.target.value));
+      openRuleBtn.addEventListener("click", () => rulePanel.classList.toggle("open"));
+      closeRuleBtn.addEventListener("click", () => rulePanel.classList.remove("open"));
+      randRuleBtn.addEventListener("click", randomizeRules);
+      symRuleBtn.addEventListener("click", symmetrizeRules);
+      zeroRuleBtn.addEventListener("click", zeroRules);
+      addBtn.addEventListener("click", () => spawnCluster(camX, camY, 200, Math.min(400, 180 / Math.sqrt(Math.max(1e-6, zoom)))));
+      clearBtn.addEventListener("click", () => { count = 0; });
+      zoomInBtn.addEventListener("click", () => zoomAt(viewW * 0.5, viewH * 0.5, 1.6));
+      zoomOutBtn.addEventListener("click", () => zoomAt(viewW * 0.5, viewH * 0.5, 1 / 1.6));
+      fitBtn.addEventListener("click", fitView);
+
+      function clearPending() { if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; } pendingPos = null; }
+      function enterTwoFingerMode() {
+        clearPending(); repelActive = false; gestureMode = "twoFinger";
+        const pts = Array.from(activePointers.values());
+        if (pts.length >= 2) {
+          prevMidX = (pts[0].x + pts[1].x) * 0.5; prevMidY = (pts[0].y + pts[1].y) * 0.5;
+          prevDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        }
+      }
+      function spawnAtScreen(sx, sy) {
+        const [wx, wy] = screenToWorld(sx, sy);
+        const spread = [4, 14, 28, 48, 76][brushLevel - 1] / zoom, n = [1, 3, 6, 10, 16][brushLevel - 1];
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
+          spawnParticle(wx + Math.cos(a) * r, wy + Math.sin(a) * r, selectedType);
+        }
+      }
+      function updateRepelFromScreen(sx, sy) { const [wx, wy] = screenToWorld(sx, sy); repelX = wx; repelY = wy; repelActive = true; }
+
+      canvas.addEventListener("pointerdown", e => {
+        canvas.setPointerCapture(e.pointerId);
+        if (e.pointerType === "mouse" && (e.button === 1 || e.button === 2 || spaceDown)) {
+          mousePanning = true; lastMouseX = e.clientX; lastMouseY = e.clientY; return;
+        }
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activePointers.size >= 2) { enterTwoFingerMode(); return; }
+        if (gestureMode === "twoFinger") return;
+        gestureMode = "pending"; pendingPos = { x: e.clientX, y: e.clientY }; clearTimeout(pendingTimer);
+        pendingTimer = setTimeout(() => {
+          if (gestureMode === "pending" && activePointers.size === 1 && pendingPos) {
+            if (touchMode === "repel") { gestureMode = "repel"; updateRepelFromScreen(pendingPos.x, pendingPos.y); }
+            else { gestureMode = "spawn"; spawnAtScreen(pendingPos.x, pendingPos.y); lastSpawnTime = performance.now(); }
+          }
+          pendingTimer = null;
+        }, 60);
+      });
+      canvas.addEventListener("pointermove", e => {
+        if (mousePanning) {
+          if (!areaMode) { camX -= (e.clientX - lastMouseX) / zoom; camY -= (e.clientY - lastMouseY) / zoom; }
+          lastMouseX = e.clientX; lastMouseY = e.clientY; return;
+        }
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activePointers.size >= 2) {
+          if (gestureMode !== "twoFinger") { enterTwoFingerMode(); return; }
+          if (areaMode) return;
+          const [a, b] = Array.from(activePointers.values());
+          const midX = (a.x + b.x) * 0.5, midY = (a.y + b.y) * 0.5, dist = Math.hypot(b.x - a.x, b.y - a.y);
+          camX -= (midX - prevMidX) / zoom; camY -= (midY - prevMidY) / zoom;
+          if (prevDist > 1 && dist > 1) zoomAt(midX, midY, dist / prevDist);
+          prevMidX = midX; prevMidY = midY; prevDist = dist; return;
+        }
+        if (gestureMode === "pending") pendingPos = { x: e.clientX, y: e.clientY };
+        else if (gestureMode === "repel") updateRepelFromScreen(e.clientX, e.clientY);
+        else if (gestureMode === "spawn") {
+          const now = performance.now();
+          if (now - lastSpawnTime > 25) { spawnAtScreen(e.clientX, e.clientY); lastSpawnTime = now; }
+        }
+      });
+      function releasePointer(e) {
+        if (e.pointerId !== undefined) activePointers.delete(e.pointerId);
+        mousePanning = false;
+        if (activePointers.size >= 2) { enterTwoFingerMode(); return; }
+        if (activePointers.size === 0) {
+          if (gestureMode === "pending" && pendingPos && touchMode === "spawn") spawnAtScreen(pendingPos.x, pendingPos.y);
+          clearPending(); repelActive = false; gestureMode = "none";
+        }
+      }
+      canvas.addEventListener("pointerup", releasePointer);
+      canvas.addEventListener("pointercancel", e => {
+        if (e.pointerId !== undefined) activePointers.delete(e.pointerId);
+        clearPending(); repelActive = false; mousePanning = false;
+        if (activePointers.size === 0) gestureMode = "none";
+      });
+      canvas.addEventListener("contextmenu", e => e.preventDefault());
+      canvas.addEventListener("wheel", e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.2 : 1 / 1.2); }, { passive: false });
+      window.addEventListener("keydown", e => { if (e.code === "Space") spaceDown = true; });
+      window.addEventListener("keyup", e => { if (e.code === "Space") spaceDown = false; });
+
+      function formatCompact(n) {
+        if (n >= 1e9) return `${(n / 1e9).toFixed(1)}G`;
+        if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+        if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+        return `${n}`;
+      }
+      function getLodStep(pxPerUnit) { let step = 10; while (step * pxPerUnit < 48 && step < 1e18) step *= 4; return step; }
+
+      function renderWebGL(now, step) {
+        const w = canvas.width, h = canvas.height;
+        gl.disable(gl.DEPTH_TEST);
+        gl.enable(gl.BLEND);
+
+        // 1. 残像フェード（尾を少し残しつつダラダラ残りすぎないように）
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(progFade);
+        gl.uniform1f(uFadeAlpha, 0.55);
+        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+        // 2. グリッド
+        if (step * zoom >= 8) {
+          gl.useProgram(progGrid);
+          gl.uniform2f(uGridRes, viewW, viewH);
+          gl.uniform2f(uGridCam, camX, camY);
+          gl.uniform1f(uGridZoom, zoom);
+          gl.uniform1f(uGridStep, step);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+
+        // 3. インスタンスデータ転送 & 加算発光描画
+        if (count > 0) {
+          for (let i = 0, o = 0; i < count; i++, o += 4) {
+            instData[o] = px[i];
+            instData[o + 1] = py[i];
+            instData[o + 2] = pt[i];
+            instData[o + 3] = Math.hypot(vx[i], vy[i]);
+          }
+          gl.blendFunc(gl.ONE, gl.ONE);
+          gl.useProgram(progOrb);
+          gl.uniform2f(uOrbRes, viewW, viewH);
+          gl.uniform2f(uOrbCam, camX, camY);
+          gl.uniform1f(uOrbZoom, zoom);
+          gl.uniform1f(uOrbTime, now);
+
+          gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+          gl.bufferData(gl.ARRAY_BUFFER, instData.subarray(0, count * 4), gl.DYNAMIC_DRAW);
+          gl.enableVertexAttribArray(0);
+          gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 16, 0);
+          gl.enableVertexAttribArray(1);
+          gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 16, 8);
+          gl.enableVertexAttribArray(2);
+          gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 16, 12);
+          gl.drawArrays(gl.POINTS, 0, count);
+          gl.disableVertexAttribArray(1);
+          gl.disableVertexAttribArray(2);
+        }
+      }
+
+      function render(now) {
+        const step = getLodStep(zoom);
+        if (useWebGL) {
+          renderWebGL(now, step);
+        } else {
+          ctx2d.globalCompositeOperation = "source-over";
+          ctx2d.fillStyle = "rgba(3, 6, 18, 0.55)";
+          ctx2d.fillRect(0, 0, viewW, viewH);
+          ctx2d.globalCompositeOperation = "lighter";
+          const r = Math.max(1.8, Math.min(18, 3.2 * zoom));
+          for (let i = 0; i < count; i++) {
+            const sx = (px[i] - camX) * zoom + viewW * 0.5;
+            const sy = (py[i] - camY) * zoom + viewH * 0.5;
+            ctx2d.fillStyle = COLORS[pt[i]];
+            ctx2d.beginPath(); ctx2d.arc(sx, sy, r, 0, Math.PI * 2); ctx2d.fill();
+          }
+          ctx2d.globalCompositeOperation = "source-over";
+        }
+
+        if (now - lastHudTime > 150) {
+          lastHudTime = now;
+          popEl.textContent = formatCompact(count);
+          gridEl.textContent = formatCompact(step);
+          zoomEl.textContent = zoom >= 0.01 ? `${zoom.toFixed(1)}x` : `${zoom.toExponential(0)}x`;
+        }
+      }
+
+      function loop(now) {
+        if (running) {
+          const t0 = performance.now();
+          // 1フレームの演算予算を厳密に制限してカクつきを防止
+          const maxSteps = Math.min(speedMultiplier, count > 2500 ? 1 : (count > 1200 ? 2 : speedMultiplier));
+          for (let s = 0; s < maxSteps; s++) {
+            stepPhysics();
+            if (performance.now() - t0 > 9) break;
+          }
+        }
+        render(now);
+        requestAnimationFrame(loop);
+      }
+
+      randomizeRules();
+      buildMatrixUI();
+      spawnCluster(0, 0, 360, 220);
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
