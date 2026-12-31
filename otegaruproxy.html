@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>リンクを開く</title>
+</head>
+<body>
+  <form id="linkForm">
+    <label for="linkInput">リンクを入力</label>
+    <input id="linkInput" type="url" placeholder="https://example.com" required>
+    <button type="submit">移動</button>
+  </form>
+
+  <p id="error" role="alert"></p>
+
+  <script>
+    document.getElementById("linkForm").addEventListener("submit", (event) => {
+      event.preventDefault();
+
+      const input = document.getElementById("linkInput").value.trim();
+      const error = document.getElementById("error");
+
+      try {
+        const link = new URL(input);
+        if (link.protocol !== "https:" && link.protocol !== "http:") {
+          throw new Error();
+        }
+
+        const destination =
+          "https://chrisets.s3.amazonaws.com/index.html#/embed?w=" +
+          encodeURIComponent(input);
+
+        window.location.assign(destination);
+      } catch {
+        error.textContent = "有効な http:// または https:// のリンクを入力してください。";
+      }
+    });
+  </script>
+</body>
+</html>
